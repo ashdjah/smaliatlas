@@ -1,4 +1,4 @@
-/** In-app preferences: sound, haptics, motion, theme, accent colour and language. */
+/** In-app preferences: sound, haptics, motion, theme, accent colour, language and the optional launch update check. */
 
 import { detectLocale, type Locale } from '../i18n/locale';
 import { normalizeCustomAiSkills, type CustomAiSkill } from './ai-skills';
@@ -16,6 +16,8 @@ export interface AppSettings {
   accent: AccentId;
   locale: LocalePreference;
   theme: ThemePreference;
+  /** Ask the GitHub releases API once per launch for a newer release; on by default, opt-out in Settings. */
+  checkUpdatesOnLaunch: boolean;
   /** Active chat provider: OpenRouter (BYOK), a local OpenAI-compatible server, or an on-device GGUF model. */
   aiProvider: AiProvider;
   /** User-provided OpenRouter API key; stored in the app-private settings file. */
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accent: 'blue',
   locale: 'auto',
   theme: 'dark',
+  checkUpdatesOnLaunch: true,
   aiProvider: 'openrouter',
   openRouterApiKey: '',
   aiModel: DEFAULT_AI_MODEL,
@@ -292,10 +295,11 @@ export function activeAiModel(settings: AppSettings): string {
   return normalizeAiModel(settings.aiModel);
 }
 
-/** Resets look-and-feel preferences while keeping every AI field, including custom skills. */
+/** Resets look-and-feel preferences while keeping every AI field and the update-check preference. */
 export function resetAppearanceSettings(prev: AppSettings): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
+    checkUpdatesOnLaunch: prev.checkUpdatesOnLaunch,
     aiProvider: prev.aiProvider,
     openRouterApiKey: prev.openRouterApiKey,
     aiModel: prev.aiModel,
@@ -344,6 +348,7 @@ export function parseSettings(raw: string | null | undefined): AppSettings {
   if (isAccentId(obj.accent)) out.accent = obj.accent;
   if (isLocalePreference(obj.locale)) out.locale = obj.locale;
   if (isThemePreference(obj.theme)) out.theme = obj.theme;
+  if (typeof obj.checkUpdatesOnLaunch === 'boolean') out.checkUpdatesOnLaunch = obj.checkUpdatesOnLaunch;
   out.aiProvider = normalizeAiProvider(obj.aiProvider);
   out.openRouterApiKey = normalizeOpenRouterKey(obj.openRouterApiKey);
   out.aiModel = normalizeAiModel(obj.aiModel);
@@ -369,6 +374,7 @@ export function serializeSettings(settings: AppSettings): string {
     accent: isAccentId(settings.accent) ? settings.accent : DEFAULT_SETTINGS.accent,
     locale: isLocalePreference(settings.locale) ? settings.locale : DEFAULT_SETTINGS.locale,
     theme: isThemePreference(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme,
+    checkUpdatesOnLaunch: settings.checkUpdatesOnLaunch === true,
     aiProvider: normalizeAiProvider(settings.aiProvider),
     openRouterApiKey: normalizeOpenRouterKey(settings.openRouterApiKey),
     aiModel: normalizeAiModel(settings.aiModel),

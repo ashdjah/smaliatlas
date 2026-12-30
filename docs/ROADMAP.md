@@ -508,6 +508,23 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
 - [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); gerçek zararlı dropper örneğiyle canlı tespit denenmedi
 
+## v0.27.0-beta — İsteğe bağlı güncelleme kontrolü ve F-Droid açıklaması
+
+### Core / UI
+- [x] `src/core/settings.ts`: `checkUpdatesOnLaunch` (varsayılan `true`), `parseSettings` yalnız boolean kabul eder, `serializeSettings` `=== true` yazar, `resetAppearanceSettings` tercihi korur
+- [x] `src/App.tsx`: açılış GitHub sürüm isteği yalnız `checkUpdatesOnLaunch` açıkken yapılır; kapatınca istek atılmaz, menüdeki elle denetim, güncelleme notu tazeleme ve OTA akışı değişmez
+- [x] `src/ui/SettingsDialog.tsx` + `src/i18n/messages/settings.ts` + `src/i18n/messages/app.ts`: Ayarlar > Güncellemeler bölümünde "Açılışta güncellemeleri kontrol et" / "Check for updates on launch" anahtarı; sıfırlama metni ve durum çubuğu ipucu güncel
+- [x] `fdroid/metadata/com.smaliatlas.app.yml` + `fdroid/README.md`: fdroiddata şablonu, `AntiFeatures: NonFreeNet`, açıklamada "Optionally checks GitHub Releases for updates on launch. Can be disabled in settings."; ayrı F-Droid flavor yok, elle denetim/OTA her derlemede mevcut
+
+### Tests
+- [x] `tests/settings.test.ts` (29 test): varsayılan açık / açık kapatma ayrıştırma-serileştirme, sıfırlamada koruma, Ayarlar anahtarının Türkçe SSR görünümü; `tests/ai-device.test.ts` sürüm 37 / `0.27.0-beta`; toplam 45 dosya / 400 test
+
+### Repository
+- [x] Sürüm `0.27.0-beta`, versionCode 37 (`package.json`, `android/app/build.gradle.kts`, `tests/ai-device.test.ts`, `AGENTS.md`)
+- [x] `tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 hata; `npm test` 45 dosya / 400 test; `npm run build` (`dist/index.html` 6.485.904 bayt, SHA-256 `bc860c8a13427581e32b9832942d94bdd912b2cfb7c351bf007b68fbdb7c672f`, `0.27.0-beta` 6 kez)
+- [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
+- [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); anahtarın açılış isteğini atlaması ve ayarın kalıcılığı cihazda denenmedi
+
 ## v0.25.0-beta — Düzeltmeler ve sağlamlaştırma
 
 ### Core

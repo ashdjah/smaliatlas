@@ -233,8 +233,9 @@ export default function App() {
     }, 160);
   }, []);
 
-  // One GitHub release check per app launch; offline or blocked network shows no notice.
+  // One GitHub release check per app launch when enabled in Settings; offline or blocked network shows no notice.
   useEffect(() => {
+    if (!settings.checkUpdatesOnLaunch) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
     void checkForUpdate(__APP_VERSION__, fetch, controller.signal).then((info) => {
@@ -244,7 +245,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, []);
+  }, [settings.checkUpdatesOnLaunch]);
 
   // Manual re-check from the top-right menu; reports the result in a toast.
   const recheckUpdate = useCallback(() => {

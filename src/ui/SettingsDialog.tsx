@@ -238,6 +238,16 @@ export default function SettingsDialog({ open, onClose }: Props) {
             </div>
           </section>
 
+          <section className="settings-section" aria-labelledby="settings-updates">
+            <h3 id="settings-updates">{t('settings.section.updates')}</h3>
+            <ToggleRow
+              label={t('settings.updates.checkOnLaunch')}
+              desc={t('settings.updates.checkOnLaunchDesc')}
+              checked={settings.checkUpdatesOnLaunch}
+              onChange={(checkUpdatesOnLaunch) => updateSettings({ checkUpdatesOnLaunch })}
+            />
+          </section>
+
           <section className="settings-section" aria-labelledby="settings-ai">
             <h3 id="settings-ai">{t('settings.section.ai')}</h3>
             <div className="settings-field">

@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import SettingsDialog from '../src/ui/SettingsDialog';
+import { SettingsProvider } from '../src/ui/settings-context';
 import {
   ACCENTS, DEFAULT_AI_MODEL, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, activeAiModel, applyAppearance, buildLocalAiChatUrl,
   isAiConfigured, isLocalAiHostname, loadSettings, normalizeAiApiKey, normalizeAiModel, normalizeDeviceModelName,
@@ -56,12 +60,23 @@ describe('settings parsing', () => {
     const settings = {
       ...DEFAULT_SETTINGS,
       sound: false, haptics: false, motion: false, accent: 'green' as const, locale: 'tr' as const, theme: 'system' as const,
+      checkUpdatesOnLaunch: false,
       aiProvider: 'local' as const, openRouterApiKey: 'sk-or-v1-test-key', aiModel: 'openai/gpt-4o-mini',
       localAiUrl: 'http://192.168.1.10:11434/v1', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-test-key',
       customAiSkills: [{ id: 'custom-1', name: 'Hızlı tarama', description: 'Kısa özet', instruction: 'Üç kısa başlık kullan.' }],
     };
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
     expect(JSON.parse(serializeSettings(settings))).toEqual(settings);
+  });
+
+  it('keeps the launch update check on by default and accepts an explicit opt-out', () => {
+    expect(DEFAULT_SETTINGS.checkUpdatesOnLaunch).toBe(true);
+    expect(parseSettings(null).checkUpdatesOnLaunch).toBe(true);
+    expect(parseSettings('{"checkUpdatesOnLaunch":false}').checkUpdatesOnLaunch).toBe(false);
+    expect(parseSettings('{"checkUpdatesOnLaunch":true}').checkUpdatesOnLaunch).toBe(true);
+    expect(parseSettings('{"checkUpdatesOnLaunch":"false"}').checkUpdatesOnLaunch).toBe(true);
+    expect(JSON.parse(serializeSettings({ ...DEFAULT_SETTINGS, checkUpdatesOnLaunch: false })).checkUpdatesOnLaunch).toBe(false);
+    expect(JSON.parse(serializeSettings({ ...DEFAULT_SETTINGS, checkUpdatesOnLaunch: 'no' as never })).checkUpdatesOnLaunch).toBe(false);
   });
 
   it('keeps five custom skills with maximum fields under the 16 KiB settings limit', () => {
@@ -94,10 +109,11 @@ describe('settings parsing', () => {
     expect(parsed.localAiUrl).toBe(settings.localAiUrl);
   });
 
-  it('keeps every AI field and custom skill when appearance is reset', () => {
+  it('keeps every AI field, custom skill and the update-check preference when appearance is reset', () => {
     const skill = { id: 'custom-1', name: 'Denetim', description: '', instruction: 'Kanıt ekle.' };
     const prev = {
       ...DEFAULT_SETTINGS, sound: false, motion: false, accent: 'teal' as const, theme: 'light' as const,
+      checkUpdatesOnLaunch: false,
       aiProvider: 'device' as const, openRouterApiKey: 'sk-or-v1-keep', aiModel: 'openai/keep',
       localAiUrl: 'http://localhost:11434', localAiModel: 'qwen2.5-coder:7b', localAiApiKey: 'local-keep',
       deviceModelUri: 'content://models/1', deviceModelName: 'model.gguf', deviceModelSize: 1234,
@@ -108,6 +124,7 @@ describe('settings parsing', () => {
     expect(next.motion).toBe(true);
     expect(next.accent).toBe('blue');
     expect(next.theme).toBe('dark');
+    expect(next.checkUpdatesOnLaunch).toBe(false);
     expect(next.aiProvider).toBe('device');
     expect(next.openRouterApiKey).toBe('sk-or-v1-keep');
     expect(next.aiModel).toBe('openai/keep');
@@ -122,6 +139,7 @@ describe('settings parsing', () => {
 
   it('defaults AI fields for settings saved before they existed', () => {
     const parsed = parseSettings(JSON.stringify({ sound: false, accent: 'teal' }));
+    expect(parsed.checkUpdatesOnLaunch).toBe(true);
     expect(parsed.customAiSkills).toEqual([]);
     expect(parsed.aiProvider).toBe('openrouter');
     expect(parsed.openRouterApiKey).toBe('');
@@ -367,6 +385,28 @@ describe('appearance', () => {
     const { root } = makeRoot();
     applyAppearance({ ...DEFAULT_SETTINGS, theme: 'sepia' as never }, root);
     expect(root.dataset.theme).toBe('dark');
+  });
+});
+
+describe('settings dialog update check', () => {
+  it('shows the launch update check switch under Updates and reflects an opt-out', () => {
+    const storage = new Map<string, string>([
+      [SETTINGS_STORAGE_KEY, JSON.stringify({ locale: 'tr', checkUpdatesOnLaunch: false })],
+    ]);
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => { storage.set(key, value); },
+      },
+    });
+    const html = renderToStaticMarkup(createElement(
+      SettingsProvider,
+      null,
+      createElement(SettingsDialog, { open: true, onClose: () => undefined }),
+    ));
+    expect(html).toContain('id="settings-updates"');
+    expect(html).toContain('role="switch" aria-checked="false" class="settings-toggle-row"><span class="settings-row-text"><strong>Açılışta güncellemeleri kontrol et</strong>');
+    expect(html).toContain('Kapatırsan güncellemeleri yalnız menüdeki “Güncellemeyi denetle” ile kontrol edersin.');
   });
 });
 

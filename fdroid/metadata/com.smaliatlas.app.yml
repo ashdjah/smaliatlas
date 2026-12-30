@@ -1,0 +1,31 @@
+# Template entry for the F-Droid data repository (fdroiddata/metadata/com.smaliatlas.app.yml).
+# Copy this file there when submitting SmaliAtlas to F-Droid; see fdroid/README.md.
+# The optional launch-time update check uses the GitHub Releases API, which is a
+# non-free network service, so the NonFreeNet anti-feature is declared here.
+Name: SmaliAtlas
+Summary: Offline-first APK, DEX and ELF reverse engineering workbench
+Description: |
+  SmaliAtlas is an offline-first reverse engineering workbench for Android APK,
+  DEX and native ELF files. It includes a Smali listing, pseudo-Java
+  decompiler, CFG, disassembly, hidden-value decoder, heuristic indicator
+  scanner and a source-backed Trojan dropper signature check. File analysis
+  runs on the device.
+
+  Optionally checks GitHub Releases for updates on launch. Can be disabled in
+  settings (Settings > Updates). In-app release notes and the in-app update
+  download also use the GitHub Releases API.
+
+  The optional OpenRouter AI provider sends a bounded analysis summary, chat
+  text and read-only tool results only after the user enters their own key and
+  sends a question or taps Analyze code. The local-server provider talks only
+  to the user-configured local or private-network URL, and the on-device GGUF
+  provider makes no network request.
+AntiFeatures:
+  - NonFreeNet
+Categories:
+  - Development
+License: Apache-2.0
+SourceCode: https://github.com/ashdjah/smaliatlas
+IssueTracker: https://github.com/ashdjah/smaliatlas/issues
+RepoType: git
+Repo: https://github.com/ashdjah/smaliatlas.git
