@@ -8,25 +8,32 @@ permissions:
 
 jobs:
   sync:
-    runs-on: ubuntu-22.04
+    runs-on: windows-latest
     steps:
+      - name: Disable CRLF conversion
+        shell: bash
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Apply payload
+        shell: bash
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE"
-          rm -f "$RUNNER_TEMP/sync.b64"
-          for f in $(ls .sync/part-* | sort); do
-            tr -d '\r\n ' < "$f" | cut -c1-3600 >> "$RUNNER_TEMP/sync.b64"
-          done
-          tr -d '\r\n ' < "$RUNNER_TEMP/sync.b64" | base64 -d > "$RUNNER_TEMP/sync.patch.xz"
-          xz -d -c "$RUNNER_TEMP/sync.patch.xz" > "$RUNNER_TEMP/sync.patch"
-          echo "PATCH_SHA256=$(sha256sum "$RUNNER_TEMP/sync.patch" | cut -d' ' -f1)"
-          git apply --whitespace=nowarn "$RUNNER_TEMP/sync.patch"
-          rm -rf .sync
+          rm -rf .sync-tmp
+          mkdir .sync-tmp
+          python - <<'PY'
+          import base64, glob, hashlib, lzma, pathlib
+          parts = sorted(glob.glob('.sync/part-*'))
+          b64 = ''.join(''.join(pathlib.Path(p).read_text(encoding='utf-8').split()) for p in parts)
+          patch = lzma.decompress(base64.b64decode(b64))
+          pathlib.Path('.sync-tmp/sync.patch').write_bytes(patch)
+          print('PATCH_SHA256=' + hashlib.sha256(patch).hexdigest())
+          PY
+          git apply --whitespace=nowarn .sync-tmp/sync.patch
+          rm -rf .sync .sync-tmp
       - name: Commit and push
+        shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
