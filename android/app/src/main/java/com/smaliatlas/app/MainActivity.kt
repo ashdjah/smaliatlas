@@ -10,6 +10,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -30,14 +34,24 @@ import android.widget.TextView
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 class MainActivity : Activity() {
 private var webView: WebView? = null
 private var filePathCallback: ValueCallback<Array<Uri>>? = null
 @Volatile
 private var pendingExport: String? = null
+@Volatile
+private var settingsDecryptFailed = false
+@Volatile
+private var settingsWriteBlocked = false
 private val fileReader by lazy { ChunkedFileReader(contentResolver) }
 private val deviceAi by lazy { LocalAiEngine(applicationContext) }
 private val updateManager by lazy { UpdateManager(this) }
@@ -54,6 +68,11 @@ private const val REQ_PICK_GGUF = 1004
 private const val MAX_EXPORT_CHARS = 8 * 1024 * 1024
 private const val MAX_ANNOTATIONS_BYTES = 1024 * 1024
 private const val MAX_SETTINGS_BYTES = 16 * 1024
+private const val MAX_SETTINGS_FILE_BYTES = 32 * 1024
+private const val SETTINGS_ENC_PREFIX = "enc1:"
+private const val SETTINGS_KEY_ALIAS = "smaliatlas-settings-v1"
+private const val SETTINGS_GCM_IV_BYTES = 12
+private const val SETTINGS_GCM_TAG_BITS = 128
 private const val BG = "#000000"
 private const val FG = "#f2f2f2"
 private const val START_URL = "https://appassets.androidplatform.net/assets/www/index.html"
@@ -435,26 +454,134 @@ Log.e(TAG, "Could not write the exported text", e)
 }
 }.start()
 }
+private sealed class SettingsReadResult {
+class Ok(val json: String) : SettingsReadResult()
+object PermanentFailure : SettingsReadResult()
+object TransientFailure : SettingsReadResult()
+}
 private fun settingsFile(): File = File(filesDir, "settings.json")
+private fun settingsKey(create: Boolean): SecretKey? {
+val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+val existing = keyStore.getKey(SETTINGS_KEY_ALIAS, null) as? SecretKey
+if (existing != null || !create) return existing
+val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+generator.init(
+KeyGenParameterSpec.Builder(SETTINGS_KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+.setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+.setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+.setKeySize(256)
+.build()
+)
+return generator.generateKey()
+}
+private fun encryptSettings(json: String): String {
+val key = settingsKey(true) ?: throw IllegalStateException("settings key unavailable")
+val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+cipher.init(Cipher.ENCRYPT_MODE, key)
+val sealed = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
+val iv = cipher.iv
+val payload = ByteArray(iv.size + sealed.size)
+System.arraycopy(iv, 0, payload, 0, iv.size)
+System.arraycopy(sealed, 0, payload, iv.size, sealed.size)
+return SETTINGS_ENC_PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
+}
+private fun decryptSettings(stored: String): SettingsReadResult {
+if (!stored.startsWith(SETTINGS_ENC_PREFIX)) return SettingsReadResult.Ok(stored)
+val payload = try {
+Base64.decode(stored.substring(SETTINGS_ENC_PREFIX.length), Base64.NO_WRAP)
+} catch (e: IllegalArgumentException) {
+Log.e(TAG, "Could not decode settings payload", e)
+return SettingsReadResult.PermanentFailure
+}
+if (payload.size <= SETTINGS_GCM_IV_BYTES) return SettingsReadResult.PermanentFailure
+return try {
+val key = settingsKey(false) ?: return SettingsReadResult.PermanentFailure
+val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(SETTINGS_GCM_TAG_BITS, payload.copyOfRange(0, SETTINGS_GCM_IV_BYTES)))
+SettingsReadResult.Ok(String(cipher.doFinal(payload, SETTINGS_GCM_IV_BYTES, payload.size - SETTINGS_GCM_IV_BYTES), Charsets.UTF_8))
+} catch (e: AEADBadTagException) {
+Log.e(TAG, "Could not authenticate encrypted settings", e)
+SettingsReadResult.PermanentFailure
+} catch (e: KeyPermanentlyInvalidatedException) {
+Log.e(TAG, "Settings key is permanently invalidated", e)
+SettingsReadResult.PermanentFailure
+} catch (e: Exception) {
+Log.w(TAG, "Could not read encrypted settings", e)
+SettingsReadResult.TransientFailure
+}
+}
 private fun readSettings(): String {
 return try {
 val file = settingsFile()
-if (file.isFile && file.length() <= MAX_SETTINGS_BYTES) file.readText(Charsets.UTF_8) else ""
+if (!file.isFile) {
+settingsDecryptFailed = false
+settingsWriteBlocked = false
+return ""
+}
+if (file.length() > MAX_SETTINGS_FILE_BYTES) {
+settingsDecryptFailed = true
+settingsWriteBlocked = false
+return ""
+}
+val result = decryptSettings(file.readText(Charsets.UTF_8))
+when (result) {
+is SettingsReadResult.Ok -> {
+settingsDecryptFailed = false
+settingsWriteBlocked = false
+val json = result.json
+if (json.toByteArray(Charsets.UTF_8).size > MAX_SETTINGS_BYTES) {
+settingsDecryptFailed = true
+return ""
+}
+return json
+}
+SettingsReadResult.PermanentFailure -> {
+settingsDecryptFailed = true
+settingsWriteBlocked = false
+return ""
+}
+SettingsReadResult.TransientFailure -> {
+settingsDecryptFailed = false
+settingsWriteBlocked = true
+return ""
+}
+else -> return ""
+}
 } catch (e: Exception) {
 Log.e(TAG, "Could not read settings", e)
+settingsDecryptFailed = false
+settingsWriteBlocked = settingsFile().isFile
 ""
 }
 }
+private fun quarantineSettingsFile(target: File): Boolean {
+val stamp = System.currentTimeMillis()
+var quarantine = File(filesDir, "settings.json.unreadable-$stamp.bak")
+var attempt = 1
+while (quarantine.exists()) {
+quarantine = File(filesDir, "settings.json.unreadable-$stamp-$attempt.bak")
+attempt += 1
+}
+return target.renameTo(quarantine)
+}
 private fun writeSettings(json: String): Boolean {
+if (settingsWriteBlocked) return false
 return try {
 if (json.toByteArray(Charsets.UTF_8).size > MAX_SETTINGS_BYTES) {
 false
 } else {
+val stored = encryptSettings(json)
+if (stored.toByteArray(Charsets.UTF_8).size > MAX_SETTINGS_FILE_BYTES) return false
 val target = settingsFile()
+if (settingsDecryptFailed && target.exists()) {
+if (!quarantineSettingsFile(target)) return false
+}
 val tmp = File(filesDir, "settings.json.tmp")
 val backup = File(filesDir, "settings.json.bak")
-tmp.writeText(json, Charsets.UTF_8)
+tmp.writeText(stored, Charsets.UTF_8)
 if (tmp.renameTo(target)) {
+settingsDecryptFailed = false
+settingsWriteBlocked = false
 true
 } else {
 if (target.exists() && !target.renameTo(backup)) {

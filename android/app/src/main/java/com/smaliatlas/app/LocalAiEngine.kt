@@ -118,11 +118,12 @@ class LocalAiEngine(context: Context) {
         nativeAvailable = loaded
     }
 
-    /** Starts loading [uri] in the background; returns false only for invalid input or a missing library. */
+    /** Starts loading [uri] in the background; returns false for invalid input, a missing SAF grant or a missing library. */
     fun load(uri: String): Boolean {
         if (!nativeAvailable) return false
         val clean = uri.trim()
         if (!clean.startsWith("content://") || clean.length > MAX_URI_CHARS) return false
+        if (!hasPersistedReadGrant(Uri.parse(clean))) return false
         synchronized(lock) {
             if (loadState == "ready" && loadedUri == clean && generation?.status != "running") return true
             if (loadState == "loading" && loadingUri == clean) return true
@@ -143,6 +144,15 @@ class LocalAiEngine(context: Context) {
             }
             executor.execute { loadInternal(clean, token) }
             return true
+        }
+    }
+
+    /** True only when the user picked this document and the app still holds its persistable read grant. */
+    private fun hasPersistedReadGrant(uri: Uri): Boolean {
+        return try {
+            resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        } catch (t: Throwable) {
+            false
         }
     }
 

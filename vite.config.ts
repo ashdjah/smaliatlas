@@ -4,33 +4,8 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-
-function virtualModule(id: string, name: string, load: () => string): Plugin {
-  const resolved = '\0' + id;
-  return {
-    name,
-    resolveId(source) {
-      if (source === id) return resolved;
-      return null;
-    },
-    load(source) {
-      if (source !== resolved) return null;
-      return load();
-    },
-  };
-}
-
-/**
- * Inlines Capstone's WebAssembly binary as base64 so the production build is a
- * single offline HTML file. The wasm comes from @alexaltea/capstone-js
- * (BSD-3-Clause, Capstone 5.0.9).
- */
-function capstoneWasmInline(): Plugin {
-  return virtualModule('virtual:capstone-wasm', 'smaliatlas-capstone-wasm-inline', () => {
-    const wasmPath = path.resolve(process.cwd(), 'node_modules/@alexaltea/capstone-js/dist/capstone.wasm');
-    return `export default ${JSON.stringify(fs.readFileSync(wasmPath).toString('base64'))};`;
-  });
-}
+import { hardenBuildCsp } from './scripts/csp-harden.ts';
+import { capstoneWasmInline, virtualModule } from './scripts/capstone-wasm-plugin.ts';
 
 /** Embeds the bundled demo samples so the offline single-file build can open them without network. */
 function demoSamples(): Plugin {
@@ -40,13 +15,32 @@ function demoSamples(): Plugin {
   });
 }
 
+/** Replaces 'unsafe-inline' and the dev WebSocket sources in the production CSP with hashes of the inlined blocks. */
+function cspInlineHashes(): Plugin {
+  let outDir = path.resolve(process.cwd(), 'dist');
+  return {
+    name: 'smaliatlas-csp-inline-hashes',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const file = path.join(outDir, 'index.html');
+      if (!fs.existsSync(file)) return;
+      const html = fs.readFileSync(file, 'utf8');
+      fs.writeFileSync(file, hardenBuildCsp(html), 'utf8');
+    },
+  };
+}
+
 const appVersion = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version as string;
 
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
   },
-  plugins: [react(), capstoneWasmInline(), demoSamples(), viteSingleFile({ removeViteModuleLoader: true })],
+  plugins: [react(), capstoneWasmInline(), demoSamples(), viteSingleFile({ removeViteModuleLoader: true }), cspInlineHashes()],
   server: { host: '0.0.0.0', port: 3000 },
   preview: { host: '0.0.0.0', port: 3000 },
   build: {

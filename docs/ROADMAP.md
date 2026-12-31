@@ -508,6 +508,21 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - [ ] Preview-browser smoke (çalıştırılmadı: preview tarayıcı yönetici tarafından engelli)
 - [ ] Fiziksel cihaz/emülatörde deneme (cihaz yok); gerçek zararlı dropper örneğiyle canlı tespit denenmedi
 
+## CLI / CI modu (sürüm 0.27.0-beta)
+
+### CLI
+- [x] `scripts/smaliatlas-cli.ts`: `scan <dosya> [--json | --format text|json|markdown] [-o|--output <dosya>] [--lang en|tr] [--fail-on critical|high|medium|low|none]`; varsayılan `text`, `en`, `high`; çıkış kodları 0 (tamam), 1 (eşik ve üstü bulgu), 2 (kullanım/dosya hatası); `analyzeSource` + `buildAnalysisReport`; ağ isteği yok, yeni izin/bağımlılık yok, APK'ya girmez
+- [x] `scripts/node-file-source.ts`: `READ_CHUNK` ile parçalı okuyan Node `ByteSource`; `close()` ile kapatılır; düzenli dosya olmayan girdi reddedilir
+- [x] `vite.cli.config.ts` + `scripts/capstone-wasm-plugin.ts`: Vite lib derlemesi `dist-cli/smaliatlas-cli.mjs` (4.961.513 bayt, SHA-256 `e6157b04…c3db`); `@alexaltea/capstone-js` dışarıda (CommonJS `require` kullanır), Capstone WASM gömülü; `vite.config.ts` aynı plugin'i paylaşır (web çıktısı değişmedi)
+- [x] `package.json`: `cli:build` (derleme) ve `cli` (`node dist-cli/smaliatlas-cli.mjs`); temiz JSON çıktısı için `npm run -s cli -- ...`; `tsconfig.json` `scripts` + `vite.cli.config.ts`; `.gitignore` `dist-cli/`
+- [x] `.github/workflows/ci.yml` web işi: `npm run samples` (git dışı demo dosyalarını üretir), `npm run cli:build`, demo APK + ELF üzerinde JSON duman testi
+
+### Tests
+- [x] `tests/cli.test.ts` (12 test): argüman ayrıştırma, eşik sayımı, yardım/sürüm, kullanım ve eksik dosya (çıkış 2), demo APK JSON raporu, demo ELF + Capstone, metin özeti + `--fail-on`, `--output`, Türkçe rapor
+- [x] `npx tsc --noEmit --noUnusedLocals --noUnusedParameters` 0 hata; `npm test` 47 dosya / 418 test; `npm run build` (`dist/index.html` 6.486.079 bayt, SHA-256 `da7578fd447b13915ec765d09c5fdda4dbbc01ee9ca541799db6a2c375f05999`, değişmedi)
+- [x] Yerel CLI duman testi: `node dist-cli/smaliatlas-cli.mjs scan samples/demo.apk` (metin, JSON, `--fail-on low` → 1), `samples/libdemo.so` (ELF64 · x86-64, 13 fonksiyon), pakette `fetch(` yok; ilk paketlemede `@alexaltea/capstone-js` CommonJS `require('node:fs')` hatası ELF'yi ham veriye düşürüyordu, paket dışarı alınınca düzeldi
+- [x] GitHub'a gönderim ve CI duman adımı (`.github/workflows/ci.yml` web işi)
+
 ## v0.27.0-beta — İsteğe bağlı güncelleme kontrolü ve F-Droid açıklaması
 
 ### Core / UI
@@ -803,3 +818,11 @@ Patch alpha on top of v0.7.1-alpha. Published as a full GitHub release (not mark
 - Richer decompiler structuring and type recovery
 - More split metadata (feature delivery modules, density/language filters, split selection)
 - Release signing, reproducible builds, F-Droid / GitHub release packaging
+- Taint analysis: suspicious label + evidence path; start with one source type (location) and one sink type (network call) on demo samples, measure accuracy before extending
+- IOC extraction and CSV/STIX export (also usable from the CLI; suspicious indicators only, never a verdict)
+- Bulk rename + AI name suggestions (AI proposes, the user confirms; needs a persistent project file)
+- User-defined rule engine (data-based rule format with a limited matcher; never execute arbitrary code or plugins)
+- Packer/protector recognition + "what should I do" guidance (indicators must cite sources)
+- Cross-version AI summary (local server or OpenRouter; the on-device GGUF model has no tool use and a 3,000-character context limit, so it is not suitable)
+- Training mode / guided sample walkthrough
+- Quick wins: recent files and bookmarks, `.smaliproj` project file (annotations + renames + bookmarks), timestamp and tool version in reports

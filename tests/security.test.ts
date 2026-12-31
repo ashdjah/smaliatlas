@@ -67,3 +67,72 @@ describe('malformed input limits', () => {
     expect(parseStringPool(new Uint8Array(pool), 0).length).toBe(1);
   });
 });
+
+describe('Android settings storage encryption', () => {
+  const mainActivity = fs.readFileSync('android/app/src/main/java/com/smaliatlas/app/MainActivity.kt', 'utf8');
+  const manifest = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+
+  it('encrypts settings.json with an AndroidKeyStore AES-GCM key and keeps plaintext migration', () => {
+    expect(mainActivity).toContain('KeyStore.getInstance("AndroidKeyStore")');
+    expect(mainActivity).toContain('KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"');
+    expect(mainActivity).toContain('KeyProperties.BLOCK_MODE_GCM');
+    expect(mainActivity).toContain('KeyProperties.ENCRYPTION_PADDING_NONE');
+    expect(mainActivity).toContain('Cipher.getInstance("AES/GCM/NoPadding")');
+    expect(mainActivity).toContain('SETTINGS_ENC_PREFIX = "enc1:"');
+    expect(mainActivity).toContain('val stored = encryptSettings(json)');
+    expect(mainActivity).toContain('decryptSettings(file.readText(Charsets.UTF_8))');
+    expect(mainActivity).toContain('MAX_SETTINGS_FILE_BYTES');
+    expect(mainActivity).toContain('GCMParameterSpec(SETTINGS_GCM_TAG_BITS');
+    expect(mainActivity).toContain('val key = settingsKey(true) ?: throw IllegalStateException');
+    expect(mainActivity).toContain('val key = settingsKey(false) ?: return SettingsReadResult.PermanentFailure');
+    expect(mainActivity).toContain('settingsDecryptFailed = true');
+    expect(mainActivity).toContain('if (file.length() > MAX_SETTINGS_FILE_BYTES) {');
+    expect(mainActivity).toContain('if (json.toByteArray(Charsets.UTF_8).size > MAX_SETTINGS_BYTES) {');
+    expect(mainActivity).toContain('settings.json.unreadable-$stamp.bak');
+    expect(mainActivity).toContain('while (quarantine.exists())');
+    expect(mainActivity).toContain('if (!quarantineSettingsFile(target)) return false');
+    expect(mainActivity).toContain('GCMParameterSpec(SETTINGS_GCM_TAG_BITS, payload.copyOfRange(0, SETTINGS_GCM_IV_BYTES))');
+    expect(mainActivity).toContain('Log.e(TAG, "Could not read settings", e)');
+    expect(mainActivity).toContain('catch (e: AEADBadTagException)');
+    expect(mainActivity).toContain('catch (e: KeyPermanentlyInvalidatedException)');
+    expect(mainActivity).toContain('SettingsReadResult.PermanentFailure');
+    expect(mainActivity).toContain('SettingsReadResult.TransientFailure');
+    expect(mainActivity).toContain('settingsWriteBlocked = true');
+    expect(mainActivity).toContain('if (settingsWriteBlocked) return false');
+    expect(mainActivity).toContain('settingsWriteBlocked = settingsFile().isFile');
+    expect(manifest).toContain('android:allowBackup="false"');
+  });
+});
+
+describe('Android bridge input validation', () => {
+  const read = (path: string) => fs.readFileSync(path, 'utf8');
+  const engine = read('android/app/src/main/java/com/smaliatlas/app/LocalAiEngine.kt');
+  const reader = read('android/app/src/main/java/com/smaliatlas/app/ChunkedFileReader.kt');
+  const updates = read('android/app/src/main/java/com/smaliatlas/app/UpdateManager.kt');
+  const icons = read('android/app/src/main/java/com/smaliatlas/app/IconSwitcher.kt');
+  const activity = read('android/app/src/main/java/com/smaliatlas/app/MainActivity.kt');
+
+  it('requires a persisted SAF read grant and a content:// URI before loading a device model', () => {
+    expect(engine).toContain('if (!clean.startsWith("content://") || clean.length > MAX_URI_CHARS) return false');
+    expect(engine).toContain('resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }');
+    expect(engine).toContain('if (!hasPersistedReadGrant(Uri.parse(clean))) return false');
+  });
+
+  it('keeps existing bounds on chunks, update downloads, icon styles, device chat and exports', () => {
+    expect(reader).toContain('if (offset < 0 || reqLength <= 0) return ""');
+    expect(reader).toContain('val want = min(reqLength, MAX_CHUNK)');
+    expect(reader).toContain('const val MAX_CHUNK = 512 * 1024');
+    expect(updates).toContain('if (!ALLOWED_DOWNLOAD_URL.matches(url)) return failState');
+    expect(updates).toContain('if (!SHA256_HEX.matches(expected)) return failState');
+    expect(updates).toContain('if (size <= 0 || size > MAX_APK_BYTES) return failState');
+    expect(icons).toContain('val wanted = aliases[style] ?: return false');
+    expect(engine).toContain('if (json.length == 0 || json.length > MAX_MESSAGES_JSON_CHARS) return null');
+    expect(engine).toContain('if (count !in 1..MAX_MESSAGES) return null');
+    expect(engine).toContain('if (content.isEmpty() || content.length > MAX_MESSAGE_CHARS) return null');
+    expect(engine).toContain('val maxNew = maxTokens.coerceIn(1, MAX_OUTPUT_TOKENS)');
+    expect(engine).toContain('val temp = temperature.coerceIn(0.0, 2.0).toFloat()');
+    expect(engine).toContain('val p = topP.coerceIn(0.05, 1.0).toFloat()');
+    expect(activity).toContain('if (text.isEmpty() || text.length > MAX_EXPORT_CHARS) return false');
+    expect(activity).toContain('if (uri.scheme != "https") return false');
+  });
+});
