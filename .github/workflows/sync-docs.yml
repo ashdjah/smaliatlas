@@ -16,12 +16,11 @@ jobs:
       - name: Apply docs patch
         run: |
           python3 - <<'PY'
-          import base64, glob, hashlib, lzma
-          data = "".join(open(p).read() for p in sorted(glob.glob(".sync-docs/part-*")))
-          data = "".join(data.split())
-          raw = lzma.decompress(base64.b64decode(data))
-          open("/tmp/docs.patch", "wb").write(raw)
-          print("PATCH_SHA256", hashlib.sha256(raw).hexdigest())
+          import glob, hashlib, lzma
+          raw = b"".join(open(p, "rb").read() for p in sorted(glob.glob(".sync-docs/part-*")))
+          patch = lzma.decompress(raw)
+          open("/tmp/docs.patch", "wb").write(patch)
+          print("PATCH_SHA256", hashlib.sha256(patch).hexdigest())
           PY
           git apply --whitespace=nowarn /tmp/docs.patch
           rm -rf .sync-docs
